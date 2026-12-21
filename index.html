@@ -597,6 +597,31 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
 .modal-actions .spacer { flex: 1; }
 .modal-actions [hidden] { display: none; }
 
+/* ---------- Share link (team only) ---------- */
+.bottombar { display: flex; align-items: center; justify-content: center; gap: var(--space-3); padding-inline: var(--space-4); }
+.share-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  color: oklch(1 0 0 / 0.86);
+  border: 1px solid oklch(1 0 0 / 0.28);
+  border-radius: var(--radius-md);
+  transition: background var(--transition-interactive), color var(--transition-interactive);
+}
+.share-link:hover { color: oklch(1 0 0); background: oklch(1 0 0 / 0.14); }
+.share-link:focus-visible { outline-color: var(--color-surface); }
+.share-link svg { width: 16px; height: 16px; }
+@media (max-width: 520px) {
+  .tab { min-width: 0; padding-inline: var(--space-4); }
+  .share-link { padding-inline: var(--space-3); }
+  .share-link svg { display: none; }
+}
+
 @media (max-width: 860px) {
   .gate { padding: var(--space-6); }
   .modal { padding: var(--space-5); }
@@ -710,6 +735,10 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
       <button class="tab" id="tabPreview" type="button" role="tab" aria-selected="true" aria-controls="previewView">Preview</button>
       <button class="tab" id="tabSpecs" type="button" role="tab" aria-selected="false" aria-controls="specsView">Specs</button>
     </div>
+    <button class="share-link" id="shareLink" type="button" hidden>
+      <i data-lucide="link" aria-hidden="true"></i>
+      <span>Share review link</span>
+    </button>
   </footer>
 
 </div>
@@ -1599,6 +1628,7 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
 
   function teamOn() {
     $('teamBox').hidden = false;
+    $('shareLink').hidden = false;
     titles.campaign.enable(true);
     titles.group.enable(true);
     render();
@@ -1646,10 +1676,42 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
     state.team = null;
     cardsRemove = {};
     $('teamBox').hidden = true;
+    $('shareLink').hidden = true;
     titles.campaign.enable(false);
     titles.group.enable(false);
     render();
     toast('Signed out. You are now seeing the client view.');
+  });
+
+  /* ---------- Share the client link ---------- */
+  // The address clients use: this page without the team switch on the end.
+  function clientLink() { return location.origin + location.pathname.replace(/index\.html?$/i, ''); }
+  function copyText(value) {
+    function older() {
+      return new Promise(function (ok, fail) {
+        var box = document.createElement('textarea');
+        box.value = value;
+        box.setAttribute('readonly', '');
+        box.style.position = 'fixed';
+        box.style.opacity = '0';
+        document.body.appendChild(box);
+        box.select();
+        var done = false;
+        try { done = document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(box);
+        if (done) ok(); else fail();
+      });
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(value).catch(older);
+    return older();
+  }
+  $('shareLink').addEventListener('click', function () {
+    var link = clientLink();
+    copyText(link).then(function () {
+      toast('Review link copied. Clients will also need the password to open it.');
+    }, function () {
+      window.prompt('Copy this review link:', link);
+    });
   });
 
   /* ---------- Add a version ---------- */
@@ -1926,6 +1988,7 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
     'files': '<path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/>',
     'maximize-2': '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>',
     'plus': '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    'link': '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     'trash-2': '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>'
   };
   function drawIcons(scope) {
