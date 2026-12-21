@@ -1305,9 +1305,7 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
       pages[v.file] = fetchBytes(v.file).catch(function (err) {
         // Just saved and not published yet: a signed-in team member can read it straight from GitHub.
         if (!state.team) throw err;
-        return github('GET', '/contents/' + v.file + '?ref=' + encodeURIComponent(state.team.branch), null, true)
-          .then(function (res) { return res.arrayBuffer(); })
-          .then(function (buf) { return new Uint8Array(buf); });
+        return readStored(v.file).then(function (file) { return file.bytes; });
       }).then(function (bytes) { return Core.open(state.key, bytes); }).then(Core.text);
       pages[v.file].catch(function () { delete pages[v.file]; });
     }
@@ -1533,10 +1531,22 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
     return (err && err.message) || 'Something went wrong.';
   }
 
+  // Reads a stored file exactly as it was saved. GitHub's file listing can re-encode a file it mistakes for text,
+  // so the listing is only asked for the file's fingerprint and the bytes come from the stored object itself.
+  function readStored(path) {
+    return github('GET', '/contents/' + path + '?ref=' + encodeURIComponent(state.team.branch)).then(function (res) { return res.json(); }).then(function (info) {
+      return github('GET', '/git/blobs/' + info.sha, null, true)
+        .then(function (res) { return res.arrayBuffer(); })
+        .then(function (buf) { return { sha: info.sha, bytes: new Uint8Array(buf) }; });
+    });
+  }
+
   function freshManifest() {
-    return github('GET', '/contents/' + MANIFEST + '?ref=' + encodeURIComponent(state.team.branch)).then(function (res) { return res.json(); }).then(function (info) {
-      return Core.open(state.key, Core.fromBase64(info.content)).then(function (plain) {
-        return { sha: info.sha, manifest: JSON.parse(Core.text(plain)) };
+    return readStored(MANIFEST).then(function (file) {
+      return Core.open(state.key, file.bytes).then(function (plain) {
+        return { sha: file.sha, manifest: JSON.parse(Core.text(plain)) };
+      }, function () {
+        throw new Error('The review data on GitHub could not be read. Nothing has been changed.');
       });
     });
   }
