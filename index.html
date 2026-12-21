@@ -574,6 +574,29 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
   box-shadow: 0 8px 24px oklch(0.19 0.005 90 / 0.25);
 }
 
+/* ---------- Adding a banner ---------- */
+.add-banner {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-2);
+  width: 300px;
+  max-width: 100%;
+  min-height: 120px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  border: 1.5px dashed oklch(0.19 0.005 90 / 0.3);
+  border-radius: var(--radius-md);
+  transition: background var(--transition-interactive), border-color var(--transition-interactive), color var(--transition-interactive);
+}
+.add-banner:hover { color: var(--color-text); background: var(--color-surface); border-color: var(--color-text); }
+.add-banner svg { width: 20px; height: 20px; }
+.empty { font-size: 0.9375rem; color: var(--color-text-muted); }
+.name-row { margin-top: var(--space-5); gap: var(--space-2); }
+.modal-actions .spacer { flex: 1; }
+.modal-actions [hidden] { display: none; }
+
 @media (max-width: 860px) {
   .gate { padding: var(--space-6); }
   .modal { padding: var(--space-5); }
@@ -725,11 +748,17 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
   <div class="preview" id="preview" hidden>
     <div class="preview-stage" id="previewStage"></div>
     <dl class="facts" id="facts"></dl>
+    <div class="form name-row" id="nameRow" hidden>
+      <label for="bannerName">Name shown in the review</label>
+      <input class="field" id="bannerName" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+    </div>
   </div>
   <p class="notice" id="uploaderNotice" hidden></p>
   <p class="error" id="uploaderError" role="alert"></p>
 
   <div class="modal-actions">
+    <button class="btn btn-quiet" id="rechoose" type="button" hidden>Choose a different zip</button>
+    <span class="spacer"></span>
     <button class="btn btn-quiet" id="uploaderCancel" type="button">Cancel</button>
     <button class="btn btn-primary" id="uploaderSave" type="button" disabled>Save</button>
   </div>
@@ -1026,6 +1055,8 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
     if (err && err.wrong) {
       if (typed) { gateError.textContent = 'That password did not match. Check it and try again.'; gateInput.select(); }
       else { drop('sessionStorage', PASS_KEY); drop('localStorage', PASS_KEY); gateInput.focus(); }
+    } else if (err && err.status === 404) {
+      gateError.textContent = 'The banner files were not found. Check the data folder was uploaded next to index.html. If it was uploaded in the last few minutes, wait a little and try again.';
     } else {
       gateError.textContent = 'The preview could not be loaded. Check your connection and try again.';
     }
@@ -1043,6 +1074,10 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
 
   if (!window.crypto || !crypto.subtle) {
     gateError.textContent = 'This browser cannot open the preview. Please use a current version of Chrome, Safari, Edge or Firefox.';
+    gateButton.disabled = true;
+  } else if (location.protocol === 'file:') {
+    // Browsers do not let a page opened from a folder read the files beside it.
+    gateError.textContent = 'This page only works from its web link. Opened as a file on your computer it cannot load the banners, so upload it to GitHub and use the site link instead.';
     gateButton.disabled = true;
   } else {
     gateForm.addEventListener('submit', function (e) {
@@ -1079,6 +1114,9 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
     return state.manifest.banners.filter(function (b) { return b.id === id; })[0];
   }
   function latest(b) { return b.versions[b.versions.length - 1]; }
+  // What a banner is called on the page: its own name if it was given one, otherwise its size.
+  function nameOf(b) { return b.label || b.id; }
+  function sameName(a, b) { return a.trim().toLowerCase() === b.trim().toLowerCase(); }
   function current(b) {
     var want = selected[b.id];
     var found = b.versions.filter(function (v) { return v.v === want; })[0];
@@ -1109,7 +1147,7 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
       var li = document.createElement('li');
       var a = document.createElement('a');
       a.href = '#banner-' + b.id;
-      a.textContent = b.id;
+      a.textContent = nameOf(b);
       a.addEventListener('click', function (e) { e.preventDefault(); goTo(b.id); });
       li.appendChild(a);
       sizeList.appendChild(li);
@@ -1129,16 +1167,19 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
       var replay = document.createElement('button');
       replay.type = 'button';
       replay.className = 'replay';
-      replay.setAttribute('aria-label', 'Replay ' + b.id);
+      replay.setAttribute('aria-label', 'Replay ' + nameOf(b));
       replay.title = 'Replay';
-      replay.innerHTML = icon('rotate-cw') + '<span>' + b.id + '</span>';
+      replay.innerHTML = icon('rotate-cw');
+      var replayName = document.createElement('span');
+      replayName.textContent = nameOf(b);
+      replay.appendChild(replayName);
       replay.addEventListener('click', function () { play(b.id, replay); });
       main.appendChild(replay);
 
       if (b.versions.length > 1) {
         var pick = document.createElement('select');
         pick.className = 'version';
-        pick.setAttribute('aria-label', 'Version of ' + b.id);
+        pick.setAttribute('aria-label', 'Version of ' + nameOf(b));
         b.versions.slice().reverse().forEach(function (v, i) {
           var o = document.createElement('option');
           o.value = v.v;
@@ -1158,22 +1199,19 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
         var add = document.createElement('button');
         add.type = 'button';
         add.className = 'icon-btn';
-        add.setAttribute('aria-label', 'Add a new version of ' + b.id);
+        add.setAttribute('aria-label', 'Add a new version of ' + nameOf(b));
         add.title = 'Add a new version';
         add.innerHTML = icon('plus');
         add.addEventListener('click', function () { openUploader(b.id); });
         main.appendChild(add);
 
-        if (b.versions.length > 1) {
-          var remove = document.createElement('button');
-          remove.type = 'button';
-          remove.className = 'icon-btn is-danger';
-          remove.title = 'Remove the version on show';
-          remove.innerHTML = icon('trash-2');
-          remove.addEventListener('click', function () { removeVersion(b.id); });
-          main.appendChild(remove);
-          cardsRemove[b.id] = remove;
-        }
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'icon-btn is-danger';
+        remove.innerHTML = icon('trash-2');
+        remove.addEventListener('click', function () { removeVersion(b.id); });
+        main.appendChild(remove);
+        cardsRemove[b.id] = remove;
       }
 
       var weight = document.createElement('span');
@@ -1188,6 +1226,21 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
       cards[b.id] = { b: b, card: card, stage: stage, weight: weight, started: false, run: 0 };
       refreshCard(b.id);
     });
+
+    if (state.team) {
+      var tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'add-banner';
+      tile.id = 'addBanner';
+      tile.innerHTML = icon('plus') + '<span>Add banner</span>';
+      tile.addEventListener('click', function () { openUploader(null); });
+      grid.appendChild(tile);
+    } else if (!m.banners.length) {
+      var none = document.createElement('p');
+      none.className = 'empty';
+      none.textContent = 'There are no banners to show yet.';
+      grid.appendChild(none);
+    }
 
     drawIcons(document);
     renderSpecs();
@@ -1214,7 +1267,11 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
     var c = cards[id];
     var v = current(c.b);
     c.weight.textContent = v.kb + ' KB';
-    if (cardsRemove[id]) cardsRemove[id].setAttribute('aria-label', 'Remove V' + v.v + ' of ' + id);
+    if (cardsRemove[id]) {
+      var many = c.b.versions.length > 1;
+      cardsRemove[id].setAttribute('aria-label', many ? 'Remove V' + v.v + ' of ' + nameOf(c.b) : 'Remove ' + nameOf(c.b));
+      cardsRemove[id].title = many ? 'Remove the version on show' : 'Remove this banner';
+    }
     renderSpecs();
   }
 
@@ -1225,7 +1282,7 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
       var v = current(b);
       var tr = document.createElement('tr');
       var cells = [
-        b.id,
+        nameOf(b),
         'V' + v.v + (day(v.added) ? ', added ' + day(v.added) : ''),
         b.w + ' \u00d7 ' + b.h + ' px',
         v.kb + ' KB',
@@ -1259,7 +1316,7 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
 
   function makeFrame(b, html) {
     var frame = document.createElement('iframe');
-    frame.title = b.id + ' banner';
+    frame.title = nameOf(b) + ' banner';
     frame.width = b.w;
     frame.height = b.h;
     frame.setAttribute('scrolling', 'no');
@@ -1589,21 +1646,28 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
   var uploader = $('uploader');
   var pending = null; // { id, packed, kb, name, seconds, fps, frame }
 
+  // id is the banner getting a new version, or null when a whole new banner is being added.
   function openUploader(id) {
-    var b = banner(id);
-    pending = { id: id };
-    $('uploaderTitle').textContent = 'Add a version of ' + id;
-    $('uploaderIntro').textContent = 'Choose the zip for the new ' + id + ' banner. You can check it here before it is saved.';
+    var b = id ? banner(id) : null;
+    pending = { id: id, isNew: !id };
+    $('uploaderTitle').textContent = b ? 'Add a version of ' + nameOf(b) : 'Add a banner';
+    $('uploaderIntro').textContent = b
+      ? 'Choose the zip for the new ' + nameOf(b) + ' banner. You can check it here before it is saved.'
+      : 'Choose the zip for the new banner. Its size is read from the file, and you can check it here before it is saved.';
     $('drop').hidden = false;
     $('preview').hidden = true;
     $('previewStage').textContent = '';
+    $('nameRow').hidden = true;
+    $('bannerName').value = '';
+    $('rechoose').hidden = true;
     $('uploaderNotice').hidden = true;
     $('uploaderError').textContent = '';
     $('uploaderSave').disabled = true;
-    $('uploaderSave').textContent = 'Save as V' + ((b.last || latest(b).v) + 1);
+    $('uploaderSave').textContent = b ? 'Save as V' + nextVersion(b) : 'Add banner';
     $('fileInput').value = '';
     uploader.showModal();
   }
+  function nextVersion(b) { return Math.max(b.last || 0, latest(b).v) + 1; }
 
   function fact(label, value) {
     var dt = document.createElement('dt'); dt.textContent = label;
@@ -1612,14 +1676,31 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
   }
 
   function showFacts() {
-    var b = banner(pending.id);
+    var b = pending.isNew ? null : banner(pending.id);
     $('facts').textContent = '';
     fact('File', pending.name);
     fact('Weight', pending.kb + ' KB');
     fact('Size found', pending.packed.width ? pending.packed.width + ' \u00d7 ' + pending.packed.height + ' px' : 'Not stated in the file');
     if (pending.seconds) fact('Animation', pending.seconds.toFixed(1) + ' s at ' + pending.fps + ' fps');
-    fact('Saves as', 'V' + ((b.last || latest(b).v) + 1) + ' of ' + b.id);
+    if (b) fact('Saves as', 'V' + nextVersion(b) + ' of ' + nameOf(b));
   }
+
+  // A new banner needs a name nothing else in the review is using.
+  function checkName() {
+    if (!pending || !pending.isNew || !pending.packed || !pending.packed.width) return;
+    var typed = clean($('bannerName').value);
+    var clash = state.manifest.banners.filter(function (x) { return sameName(nameOf(x), typed); })[0];
+    var notice = $('uploaderNotice');
+    notice.classList.remove('is-blocking');
+    if (!typed) {
+      notice.textContent = 'Give this banner a name.';
+    } else if (clash) {
+      notice.textContent = 'There is already a banner called ' + nameOf(clash) + ' in this review. Give this one a different name, or cancel and use the + under ' + nameOf(clash) + ' to add it as a new version.';
+    }
+    notice.hidden = !!typed && !clash;
+    $('uploaderSave').disabled = !typed || !!clash;
+  }
+  $('bannerName').addEventListener('input', checkName);
 
   // Added to the preview copy only, so the animation length can be read from a banner that runs in its own sandbox.
   var REPORTER = '<script>(function(){var n=0,t=setInterval(function(){n++;try{if(window.exportRoot&&window.createjs){clearInterval(t);parent.postMessage({evdBanner:true,frames:exportRoot.totalFrames,fps:createjs.Ticker.framerate},"*");}}catch(e){}if(n>80)clearInterval(t);},100);})();<\/script>';
@@ -1635,7 +1716,7 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
 
   function takeFile(file) {
     if (!file || !pending) return;
-    var b = banner(pending.id);
+    var b = pending.isNew ? null : banner(pending.id);
     $('uploaderError').textContent = '';
     $('uploaderNotice').hidden = true;
     $('uploaderSave').disabled = true;
@@ -1652,26 +1733,42 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
       var stage = $('previewStage');
       var room = $('preview').parentNode.clientWidth - 2 * parseFloat(getComputedStyle(uploader).paddingLeft);
       $('drop').hidden = true;
+      $('rechoose').hidden = false;
       $('preview').hidden = false;
-      var w = packed.width || b.w, h = packed.height || b.h;
+      var w = packed.width || (b ? b.w : 300), h = packed.height || (b ? b.h : 250);
       var s = Math.min(1, room / w, 300 / h);
       stage.textContent = '';
       stage.style.width = Math.round(w * s) + 'px';
       stage.style.height = Math.round(h * s) + 'px';
       var html = packed.html.replace(/<\/body>/i, function () { return REPORTER + '</body>'; });
-      var frame = makeFrame({ id: b.id + ' preview', w: w, h: h }, html);
+      var frame = makeFrame({ id: (b ? nameOf(b) : 'New banner') + ' preview', w: w, h: h }, html);
       if (s !== 1) frame.style.transform = 'scale(' + s + ')';
       stage.appendChild(frame);
       pending.frame = frame;
       showFacts();
 
       var notice = $('uploaderNotice');
+      notice.classList.remove('is-blocking');
+      $('nameRow').hidden = true;
+
+      if (!b) {
+        if (!packed.width) {
+          notice.classList.add('is-blocking');
+          notice.textContent = 'The size of this banner could not be read from the zip, so it cannot be added. Choose a different zip.';
+          notice.hidden = false;
+          return;
+        }
+        $('nameRow').hidden = false;
+        $('bannerName').value = packed.width + 'x' + packed.height;
+        checkName();
+        return;
+      }
+
       var wrongSize = packed.width && (packed.width !== b.w || packed.height !== b.h);
-      notice.classList.toggle('is-blocking', !!wrongSize);
       if (wrongSize) {
-        notice.textContent = 'This zip is a ' + packed.width + ' \u00d7 ' + packed.height + ' banner, so it cannot be saved as a version of ' + b.id + '. Choose a different zip.';
+        notice.classList.add('is-blocking');
+        notice.textContent = 'This zip is a ' + packed.width + ' \u00d7 ' + packed.height + ' banner, so it cannot be saved as a version of ' + nameOf(b) + '. Choose a different zip.';
         notice.hidden = false;
-        $('drop').hidden = false;
         return;
       }
       var loose = packed.unused.length + packed.missing.length;
@@ -1686,6 +1783,7 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
   }
 
   $('choose').addEventListener('click', function () { $('fileInput').click(); });
+  $('rechoose').addEventListener('click', function () { $('fileInput').value = ''; $('fileInput').click(); });
   $('fileInput').addEventListener('change', function () { takeFile($('fileInput').files[0]); });
   ['dragenter', 'dragover'].forEach(function (name) {
     $('drop').addEventListener(name, function (e) { e.preventDefault(); $('drop').classList.add('is-over'); });
@@ -1709,16 +1807,19 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
     $('previewStage').textContent = '';
   });
 
-  // Stores the banner under the next free version number, then lists it in the manifest.
-  function storeBanner(id, sealed, n, tries) {
-    var path = 'data/' + id + '-v' + n + '.bin';
-    return putFile(path, sealed, 'Add ' + id + ' V' + n).then(function () {
-      return { n: n, path: path };
-    }, function (err) {
-      // 422 here means that number was taken moments ago by someone else.
-      if (err.status === 422 && (tries || 0) < 5) return storeBanner(id, sealed, n + 1, (tries || 0) + 1);
+  // Every stored file gets a name of its own, so nothing already on GitHub is ever overwritten.
+  function stamp() { return Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36); }
+  function storeBanner(stem, sealed, tries) {
+    var path = 'data/' + stem + '-' + stamp() + '.bin';
+    return putFile(path, sealed, 'Add ' + stem).then(function () { return path; }, function (err) {
+      if (err.status === 422 && (tries || 0) < 3) return storeBanner(stem, sealed, (tries || 0) + 1);
       throw err;
     });
+  }
+  function freeId(m, w, h) {
+    var base = w + 'x' + h, id = base, n = 1;
+    while (m.banners.some(function (x) { return x.id === id; })) id = base + '-' + (++n);
+    return id;
   }
 
   $('uploaderSave').addEventListener('click', function () {
@@ -1727,56 +1828,81 @@ a,button,[role='button'],input,textarea,select{transition:color var(--transition
     var save = $('uploaderSave');
     var cancel = $('uploaderCancel');
     var label = save.textContent;
+    var isNew = job.isNew;
+    var w = job.packed.width, h = job.packed.height;
+    var title = isNew ? clean($('bannerName').value) : null;
+    var known = isNew ? null : banner(job.id);
+    var stem = isNew ? freeId(state.manifest, w, h) + '-v1' : job.id + '-v' + nextVersion(known);
     save.disabled = true; cancel.disabled = true;
+    $('rechoose').disabled = true; $('bannerName').disabled = true;
     save.textContent = 'Saving';
     $('uploaderError').textContent = '';
 
-    var stored;
-    freshManifest().then(function (now) {
-      var b = now.manifest.banners.filter(function (x) { return x.id === job.id; })[0];
-      var next = (b.last || latest(b).v) + 1;
-      return Core.seal(state.key, state.salt, Core.bytes(job.packed.html)).then(function (sealed) {
-        return storeBanner(job.id, sealed, next);
-      });
-    }).then(function (result) {
-      stored = result;
-      pages[stored.path] = Promise.resolve(job.packed.html);
+    var path, done;
+    Core.seal(state.key, state.salt, Core.bytes(job.packed.html)).then(function (sealed) {
+      return storeBanner(stem, sealed);
+    }).then(function (stored) {
+      path = stored;
+      pages[path] = Promise.resolve(job.packed.html);
       var today = new Date();
       var added = today.getFullYear() + '-' + ('0' + (today.getMonth() + 1)).slice(-2) + '-' + ('0' + today.getDate()).slice(-2);
-      return updateManifest('List ' + job.id + ' V' + stored.n, function (m) {
-        var b = m.banners.filter(function (x) { return x.id === job.id; })[0];
-        b.versions.push({ v: stored.n, file: stored.path, kb: job.kb, seconds: job.seconds || null, fps: job.fps || null, added: added });
-        b.versions.sort(function (x, y) { return x.v - y.v; });
-        b.last = Math.max(b.last || 0, stored.n);
+      function version(n) { return { v: n, file: path, kb: job.kb, seconds: job.seconds || null, fps: job.fps || null, added: added }; }
+      // The version number and the banner's id are settled here, against the copy on GitHub at the moment of saving.
+      return updateManifest(isNew ? 'Add ' + w + 'x' + h : 'List ' + stem, function (m) {
+        if (isNew) {
+          if (m.banners.some(function (x) { return sameName(nameOf(x), title); })) throw new Error('A banner called ' + title + ' was added a moment ago. Choose a different name.');
+          var entry = { id: freeId(m, w, h), w: w, h: h, last: 1, versions: [version(1)] };
+          if (title !== entry.id) entry.label = title;
+          m.banners.push(entry);
+          done = { id: entry.id, n: 1, name: title };
+        } else {
+          var b = m.banners.filter(function (x) { return x.id === job.id; })[0];
+          if (!b) throw new Error('That banner is no longer in the review.');
+          var n = nextVersion(b);
+          b.versions.push(version(n));
+          b.versions.sort(function (x, y) { return x.v - y.v; });
+          b.last = n;
+          done = { id: b.id, n: n, name: nameOf(b) };
+        }
       });
     }).then(function () {
-      selected[job.id] = stored.n;
-      cancel.disabled = false;
+      selected[done.id] = done.n;
       closeUploader();
       render();
-      toast('V' + stored.n + ' of ' + job.id + ' saved. The client link shows it within about 10 minutes.');
+      if (isNew) goTo(done.id);
+      toast((isNew ? done.name + ' added.' : 'V' + done.n + ' of ' + done.name + ' saved.') + ' The client link shows it within about 10 minutes.');
     }, function (err) {
-      save.disabled = false; cancel.disabled = false;
       save.textContent = label;
+      save.disabled = false;
       $('uploaderError').textContent = 'Not saved. ' + explain(err);
+    }).then(function () {
+      cancel.disabled = false;
+      $('rechoose').disabled = false; $('bannerName').disabled = false;
     });
   });
 
-  /* ---------- Remove a version from the review ---------- */
+  /* ---------- Remove the version on show, or the whole banner when it is the only version ---------- */
   function removeVersion(id) {
     var b = banner(id);
+    if (!b) return;
     var v = current(b);
-    if (b.versions.length < 2) return;
-    if (!window.confirm('Remove V' + v.v + ' of ' + id + ' from the review? Clients will no longer see it.')) return;
-    updateManifest('Remove ' + id + ' V' + v.v, function (m) {
+    var whole = b.versions.length < 2;
+    var what = whole ? nameOf(b) : 'V' + v.v + ' of ' + nameOf(b);
+    var ask = whole
+      ? 'Remove ' + nameOf(b) + ' from the review altogether? Clients will no longer see it.'
+      : 'Remove ' + what + ' from the review? Clients will no longer see it.';
+    if (!window.confirm(ask)) return;
+    updateManifest('Remove ' + (whole ? id : id + ' V' + v.v), function (m) {
       var target = m.banners.filter(function (x) { return x.id === id; })[0];
+      if (!target) return;
       target.last = Math.max(target.last || 0, latest(target).v);
-      if (target.versions.length > 1) target.versions = target.versions.filter(function (x) { return x.v !== v.v; });
+      var left = target.versions.filter(function (x) { return x.v !== v.v; });
+      if (left.length) target.versions = left;
+      else if (whole) m.banners = m.banners.filter(function (x) { return x.id !== id; });
     }).then(function () {
       delete selected[id];
-      cardsRemove = {};
       render();
-      toast('V' + v.v + ' of ' + id + ' removed. The client link updates within about 10 minutes.');
+      toast(what + ' removed. The client link updates within about 10 minutes.');
     }, function (err) {
       toast('Not removed. ' + explain(err));
     });
